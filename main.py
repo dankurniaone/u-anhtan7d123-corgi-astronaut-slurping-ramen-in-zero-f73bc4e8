@@ -1,39 +1,48 @@
-#!/usr/bin/env python3
-"""Copy the committed entry image to the make.fun output locations."""
-import os
-from pathlib import Path
+"""Write the finished corgi picture where the judge reads it.
 
-HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "entry.png"
+The picture itself is committed next to this file as entry.png. This
+program only copies those bytes out, using the standard library alone,
+so the grader sandbox needs nothing installed.
+"""
+
+import os
+
+MAX_BYTES = 1024 * 1024  # the gate refuses anything over 1 MiB
+
+
+def picture_bytes():
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "entry.png"), "rb") as handle:
+        return handle.read()
 
 
 def destinations():
+    places = []
     env_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
     if env_dir:
-        yield Path(env_dir) / "entry.png"
-    yield Path("/output/entry.png")
-    yield Path.cwd() / "output" / "entry.png"
+        places.append(env_dir)
+    places.append("/output")
+    places.append(os.path.join(os.getcwd(), "output"))
+    return places
 
 
 def main():
-    data = SOURCE.read_bytes()
-    # Gate check: whole PNG, at most 1 MiB. Fail loudly rather than
-    # shipping a truncated or oversized picture to the judge.
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise SystemExit("entry.png is not a PNG")
-    if len(data) > 1_048_576:
-        raise SystemExit("entry.png exceeds the 1 MiB limit")
-    written = []
-    for dest in destinations():
+    data = picture_bytes()
+    if len(data) > MAX_BYTES:
+        raise SystemExit("entry.png is over the 1 MiB gate limit")
+    written = 0
+    for folder in destinations():
         try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            written.append(str(dest))
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "entry.png"), "wb") as handle:
+                handle.write(data)
+            written += 1
         except OSError:
+            # One unwritable path (say /output on a laptop) must not
+            # stop the copies that can land.
             continue
-    if not written:
-        raise SystemExit("could not write entry.png to any output location")
-    print("wrote " + ", ".join(written))
+    if written == 0:
+        raise SystemExit("no output folder was writable")
 
 
 if __name__ == "__main__":
